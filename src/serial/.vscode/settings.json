@@ -1,0 +1,9 @@
+{
+    "files.associations": {
+        "*.embeddedhtml": "html",
+        "*.rmd": "markdown",
+        "vector": "cpp",
+        "cstring": "cpp",
+        "iostream": "cpp"
+    }
+}

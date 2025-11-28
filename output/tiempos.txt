@@ -1,0 +1,5 @@
+serial: 0.102677 segundos
+mpi (2 procesos): 0.0511308 segundos
+mpi (4 procesos): 0.0369935 segundos
+mpi (6 procesos): 0.0456986 segundos
+mpi (8 procesos): 0.0443135 segundos
