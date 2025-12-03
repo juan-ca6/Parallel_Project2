@@ -21,6 +21,7 @@
 using namespace std;
 using Clock = chrono::high_resolution_clock;
 
+// quita caracteres especiales vaya 
 string clean_token(const string &s) {
     string out;
     out.reserve(s.size());
@@ -32,6 +33,7 @@ string clean_token(const string &s) {
     return out;
 }
 
+// lee el archivo, limpia y genera un map (word, count)
 unordered_map<string, int> process_file_counts(const string &filename) {
     ifstream ifs(filename);
     unordered_map<string, int> counts;
@@ -55,7 +57,7 @@ unordered_map<string, int> process_file_counts(const string &filename) {
     return counts;
 }
 
-// Empaquetar vector<string> como 1 gran buffer
+// empaqueta vector<string> como 1 gran buffer --> "word\nword2"
 string pack_string_list(const vector<string> &v) {
     string out;
     for (auto &s : v) {
@@ -65,7 +67,7 @@ string pack_string_list(const vector<string> &v) {
     return out;
 }
 
-// Desempaquetar lista de palabras
+// desempaqueta lista de palabras
 vector<string> unpack_string_list(const string &buf) {
     vector<string> out;
     string temp;
@@ -76,7 +78,7 @@ vector<string> unpack_string_list(const string &buf) {
     return out;
 }
 
-// Empaquetar conteos (solo palabra:freq\n)
+// empaqueta map de conteos (solo palabra:freq\n) para facilitar transmisión via MPI
 string pack_counts(const unordered_map<string,int> &m) {
     string out;
     out.reserve(m.size() * 12);
@@ -89,7 +91,7 @@ string pack_counts(const unordered_map<string,int> &m) {
     return out;
 }
 
-// Desempaquetar conteos
+// desempaqueta map de conteos
 unordered_map<string,int> unpack_counts(const string &buf) {
     unordered_map<string,int> m;
     string line;
@@ -127,27 +129,28 @@ int main(int argc, char* argv[]) {
     vector<string> all_files;
     for (int i = 1; i < argc; i++) all_files.push_back(argv[i]);
 
-    int base = total_files / size;
-    int rem = total_files % size;
+    int base = total_files / size; // entero
+    int rem = total_files % size; // residuo
 
+    // reparto libros (aunque solo para el proceso en el que este)
     int start = rank * base + min(rank, rem);
     int end = start + base + (rank < rem ? 1 : 0);
 
     vector<string> local_filenames;
     vector<unordered_map<string,int>> local_counts;
-    unordered_map<string,int> local_vocab;
+    unordered_map<string,int> local_vocab; // cacho palabras unicas
 
     for (int i = start; i < end; i++) {
-        auto counts = process_file_counts(all_files[i]);
+        auto counts = process_file_counts(all_files[i]); // leo
 
-        local_filenames.push_back(all_files[i]);
-        local_counts.push_back(counts);
+        local_filenames.push_back(all_files[i]); 
+        local_counts.push_back(counts); // guardo map
 
         for (auto &p : counts)
             local_vocab[p.first] = 1;
     }
 
-    // PACK vocab local
+    // PACK vocab local --> me traigo las "keys"
     vector<string> vocab_words;
     vocab_words.reserve(local_vocab.size());
     for (auto &p : local_vocab)
@@ -160,7 +163,7 @@ int main(int argc, char* argv[]) {
     vector<string> global_vocab_vec;
 
     if (rank == 0) {
-        // Primero: añadir propio vocab
+        // Primero: añadir propio vocab --> reserva memoria y menos operaciones
         auto local_unpacked = unpack_string_list(vocab_buffer);
         global_vocab_vec.insert(global_vocab_vec.end(),
                                 local_unpacked.begin(),
@@ -169,7 +172,16 @@ int main(int argc, char* argv[]) {
         // Recibir de otros procesos
         for (int p = 1; p < size; p++) {
             int recv_size;
-            MPI_Status st;
+            MPI_Status st; //almacena datos de la operacion: que proceso fue y cuantos elementos se recibieron
+            // MPI_Recv(
+            //     buffer_donde_recibir,  // &recv_size (dirección de recv_size)
+            //     cantidad_elementos,    // 1 (un solo entero)
+            //     tipo_dato,             // MPI_INT (entero de 4 bytes)
+            //     proceso_origen,        // p (proceso del que se espera recibir)
+            //     etiqueta,              // 10 (identificador de este mensaje)
+            //     comunicador,           // MPI_COMM_WORLD (todos los procesos)
+            //     status                 // &st (donde guardar metadatos)
+            // )
             MPI_Recv(&recv_size, 1, MPI_INT, p, 10, MPI_COMM_WORLD, &st);
 
             vector<char> buf(recv_size);
@@ -225,7 +237,7 @@ int main(int argc, char* argv[]) {
             }
         }
 
-        // Convert global vocab to ordered
+        // Convert global vocab to ordered --> elimino unicos entre unicos
         sort(global_vocab_vec.begin(), global_vocab_vec.end());
         global_vocab_vec.erase(unique(global_vocab_vec.begin(), global_vocab_vec.end()), global_vocab_vec.end());
 
@@ -246,7 +258,7 @@ int main(int argc, char* argv[]) {
             for (auto &w : global_vocab_vec) {
                 int val = 0;
                 auto it = doc.second.find(w);
-                if (it != doc.second.end()) val = it->second;
+                if (it != doc.second.end()) val = it->second; // lo encontré y asigno conteo
                 csv << "," << val;
             }
             csv << "\n";
@@ -256,7 +268,7 @@ int main(int argc, char* argv[]) {
         auto t1 = Clock::now();
         double secs = chrono::duration<double>(t1 - t0).count();
 
-        ofstream t("output/tiempos.txt", ios::app);
+        ofstream t("output/tiempos.txt", ios::app); // el ios activa un modo "append"
         t << "mpi (" << size << " procesos): " << secs << " segundos\n";
         t.close();
 
@@ -265,9 +277,7 @@ int main(int argc, char* argv[]) {
             << " palabras. docs: " 
             << global_docs.size() 
             << "\nTiempo: " << secs << " seg\n";
-    }
-
-    else {
+    }else {
         // ENVIAR DOC COUNTS
         int docs = local_filenames.size();
         MPI_Send(&docs, 1, MPI_INT, 0, 20, MPI_COMM_WORLD);
